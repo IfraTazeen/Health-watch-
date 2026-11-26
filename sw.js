@@ -1,46 +1,39 @@
 // HealthWatch service worker
-// Caches the app shell so the app installs properly as a PWA and keeps
-// working even with no internet connection. Health data itself never
-// passes through this file — it stays in the browser's localStorage,
-// exactly as before. This only caches the app's own files (HTML/icons).
+// Keeps the app's own files available offline. Health data never passes
+// through this file: it stays in the browser's localStorage.
 
-const CACHE_NAME = 'healthwatch-cache-v1';
-const APP_SHELL = [
-  './',
-  './index.html',
-  './manifest.json',
-  './icon-192.png',
-  './icon-512.png'
-];
+const CACHE_NAME = 'healthwatch-v2';
+const APP_SHELL = ['./', './index.html', './manifest.json', './icon-192.png', './icon-512.png'];
 
-// Install: pre-cache the app shell
+// Install: save the app files in the cache
 self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL))
-  );
+  event.waitUntil(caches.open(CACHE_NAME).then((cache) => cache.addAll(APP_SHELL)));
   self.skipWaiting();
 });
 
-// Activate: clean up old cache versions
+// Activate: delete older caches
 self.addEventListener('activate', (event) => {
   event.waitUntil(
     caches.keys().then((names) =>
-      Promise.all(
-        names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n))
-      )
+      Promise.all(names.filter((n) => n !== CACHE_NAME).map((n) => caches.delete(n)))
     )
   );
   self.clients.claim();
 });
 
-// Fetch: cache-first for the app shell, falling back to network.
-// This is what lets the app open even with zero signal.
+// Fetch: try the network first so updates appear when online,
+// fall back to the saved copy when there is no internet.
 self.addEventListener('fetch', (event) => {
   if (event.request.method !== 'GET') return;
   event.respondWith(
-    caches.match(event.request).then((cached) => {
-      if (cached) return cached;
-      return fetch(event.request).catch(() => cached);
-    })
+    fetch(event.request)
+      .then((response) => {
+        if (response && response.status === 200) {
+          const copy = response.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, copy)).catch(() => {});
+        }
+        return response;
+      })
+      .catch(() => caches.match(event.request))
   );
 });
